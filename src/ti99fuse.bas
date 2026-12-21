@@ -119,6 +119,7 @@ Dim Shared dsk_filename As String
 Dim Shared ti_files(0 To 126) As TIFileEntry
 Dim Shared ti_file_count As Long
 Dim Shared xb_tokens(128 To 255) As String
+Dim Shared abasic_tokens(255) As String
 
 Declare Sub InitXBTokens()
 Declare Sub ReadSector(ByVal sec_num As UShort, ByVal buf As UByte Ptr)
@@ -133,6 +134,8 @@ Declare Sub DecodeDisFixFile(ByVal idx As Long)
 Declare Sub BuildTIFILESHeader(ByVal idx As Long, ByVal hdr As UByte Ptr)
 
 Sub InitXBTokens()
+    abasic_tokens(&HB7) = "VALIDATE ("
+
     xb_tokens(&H81) = "ELSE"    : xb_tokens(&H82) = "::"      : xb_tokens(&H83) = "!"
     xb_tokens(&H84) = "IF"      : xb_tokens(&H85) = "GO"      : xb_tokens(&H86) = "GOTO"
     xb_tokens(&H87) = "GOSUB"   : xb_tokens(&H88) = "RETURN"  : xb_tokens(&H89) = "DEF"
