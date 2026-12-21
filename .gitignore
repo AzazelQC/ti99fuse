@@ -1,5 +1,4 @@
 # Compiled binaries and Debian build artifacts
-bin/
 pkg_build/
 *.deb
 *.o
