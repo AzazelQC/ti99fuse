@@ -1,0 +1,11 @@
+# Compiled binaries and Debian build artifacts
+bin/
+pkg_build/
+*.deb
+*.o
+
+# Sample disk images and local mount folders
+disks/
+*.dsk
+*.DSK
+mnt/
