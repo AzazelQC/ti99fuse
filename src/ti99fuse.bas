@@ -1,4 +1,3 @@
-' ==============================================================================
 ' ti99fuse - Userspace FUSE Filesystem Driver for TI-99/4A Disk Images
 ' Copyright (C) 2026 ti99fuse development project
 '
@@ -265,24 +264,28 @@ Function TryDecodeXBProgram(ByVal idx As Long, ByVal is_iv254 As Boolean) As Boo
         If .total_sectors = 0 Then Return False
         ReDim raw(0 To (CLng(.total_sectors) * 256) - 1)
 
-        If is_iv254 Then
+    	If is_iv254 Then
             Dim rec_idx As Long = 0
             Dim has_abcd As Boolean = False
+            Dim max_rlen As Long = IIf(.record_len > 0, .record_len, 254)
 
             For log_sec As UShort = 0 To .total_sectors - 1
                 Dim phys_sec As Long = GetPhysicalSector(idx, log_sec)
                 If phys_sec < 0 Then Exit For
                 ReadSector(phys_sec, @sec_data(0))
 
-                Dim pos_in_sec As Long = 0
-                Dim lim As Long = 256
-                If (log_sec = .total_sectors - 1) And (.eof_offset > 0) Then lim = .eof_offset
+                If (sec_data(0) = &HFF) Or (sec_data(0) > max_rlen) Then Exit For
 
-                While pos_in_sec < lim
+                Dim pos_in_sec As Long = 0
+                While pos_in_sec < 256
                     Dim rlen As UByte = sec_data(pos_in_sec)
+                    ' &HFF marks end of THIS sector -> advance to next sector
                     If rlen = &HFF Then Exit While
+                    ' Any record length exceeding max_rlen is unused sector padding at EOF -> stop file
+                    If rlen > max_rlen Then Exit For
+
                     pos_in_sec += 1
-                    If pos_in_sec + rlen > lim Then Exit While
+                    If pos_in_sec + rlen > 256 Then Exit While
 
                     If rec_idx = 0 And rlen >= 8 And sec_data(pos_in_sec) = &HAB And sec_data(pos_in_sec + 1) = &HCD Then
                         has_abcd = True
@@ -357,25 +360,42 @@ Sub DecodeDisVarFile(ByVal idx As Long)
     Dim sec_data(0 To 255) As UByte
     
     With ti_files(idx)
+        Dim max_rlen As Long = IIf(.record_len > 0, .record_len, 254)
+        
         For log_sec As UShort = 0 To .total_sectors - 1
             Dim phys_sec As Long = GetPhysicalSector(idx, log_sec)
             If phys_sec < 0 Then Exit For
             ReadSector(phys_sec, @sec_data(0))
             
-            Dim pos_in_sec As Long = 0
-            Dim sec_limit As Long = 256
-            If (log_sec = .total_sectors - 1) And (.eof_offset > 0) Then sec_limit = .eof_offset
+            If (sec_data(0) = &HFF) Or (sec_data(0) > max_rlen) Then Exit For
             
-            While pos_in_sec < sec_limit
+            Dim pos_in_sec As Long = 0
+            While pos_in_sec < 256
                 Dim rec_len As UByte = sec_data(pos_in_sec)
+                
+                ' &HFF marks end of THIS sector -> advance to next sector
                 If rec_len = &HFF Then Exit While
+                
+                ' Any length > max_rlen is unused padding at EOF -> stop file
+                If rec_len > max_rlen Then Exit For
+                
                 pos_in_sec += 1
-                If pos_in_sec + rec_len > sec_limit Then Exit While
+                If pos_in_sec + rec_len > 256 Then Exit While
                 
                 Dim line_str As String = Space(rec_len)
+                Dim has_ascii As Boolean = (rec_len = 0)
                 For c As Long = 0 To rec_len - 1
-                    line_str[c] = sec_data(pos_in_sec + c)
+                    Dim ch As UByte = sec_data(pos_in_sec + c)
+                    If (ch >= &H20) And (ch <= &H7E) Then has_ascii = True
+                    line_str[c] = ch
                 Next
+                
+                ' A non-empty DISPLAY record with zero printable ASCII chars is MFM/sector fill at EOF
+                If Not has_ascii Then
+                    .decoded_text = out_txt
+                    Exit Sub
+                End If
+                
                 out_txt &= line_str & Chr(10)
                 pos_in_sec += rec_len
             Wend
@@ -416,6 +436,7 @@ Sub DecodeDisFixFile(ByVal idx As Long)
         .decoded_text = out_txt
     End With
 End Sub
+
 
 Sub BuildTIFILESHeader(ByVal idx As Long, ByVal hdr As UByte Ptr)
     For i As Long = 0 To 127
@@ -508,7 +529,8 @@ Sub LoadTIDirectory()
             ElseIf ((.status_flags And &H82) = &H82) And (.record_len = 254) Then
                 ' Large XB/ABASIC program saved as INT/VAR 254
                 .is_decoded = TryDecodeXBProgram(ti_file_count, True)
-            Else
+            ElseIf (.status_flags And &H02) = 0 Then
+                ' Only decode DISPLAY (ASCII) files as text; keep INTERNAL binary as TIFILES
                 .is_decoded = True
                 If (.status_flags And &H80) = &H80 Then
                     DecodeDisVarFile(ti_file_count)
@@ -516,6 +538,7 @@ Sub LoadTIDirectory()
                     DecodeDisFixFile(ti_file_count)
                 End If
             End If
+
             Print Using "\          \  &   \               \  Sec: ###  Decoded: &"; _
                 .filename; Hex(.status_flags, 2); GetTIFileType(ti_file_count); _
                 .total_sectors; IIf(.is_decoded, "YES (Text/BAS)", "NO  (TIFILES)")
