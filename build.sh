@@ -21,7 +21,7 @@ mkdir -p "${BUILD_DIR}/usr/local/bin"
 mkdir -p "${BUILD_DIR}/usr/share/doc/${PKG_NAME}"
 
 # 4. Copy binary and documentation
-ln -s /opt/ti99fuse/bin/ti99fuse "${BUILD_DIR}/usr/local/bin/ti99fuse"
+cp bin/ti99fuse "${BUILD_DIR}/usr/local/bin/ti99fuse"
 chmod 755 "${BUILD_DIR}/usr/local/bin/ti99fuse"
 
 if [ -f README.md ]; then
