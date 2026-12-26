@@ -13,7 +13,7 @@ Browse disk images with `ls`, read programs and text records directly with `cat`
 - **Automatic Record Decoding:** Unpacks `DIS/VAR`, `DIS/FIX`, `INT/VAR`, and `INT/FIX` files into standard Linux `\n`-delimited text files.
 - **Lossless Binary Fallback:** Pure machine-code binaries (such as Geneve 9640 loaders and SysTex executables) are preserved intact with valid 128-byte `TIFILES` headers prepended.
 - **Live Disk Catalog Display:** Decodes File Descriptor Record (FDR) status flags (`PROGRAM`, `DIS/VAR 80`, `INT/VAR 254`, protected flags, and sector counts) upon mounting.
-- **Safe Read-Only Access:** Source `.dsk` images are opened read-only and cannot be modified through the mount point.
+- **Safe Read-Only Access:** Source `.dsk` images are opened read-only and cannot be modified through the mount point.  Will mount both V9T9 and PC99 Images (autodetected)
 
 ---
 
