@@ -1,6 +1,6 @@
 # ti99fuse
 
-A userspace FUSE filesystem driver written in **FreeBASIC** (`libfuse` 2.6+) that mounts vintage **TI-99/4A** V9T9 sector-dump `.dsk` images natively as read-only Linux directories.
+A userspace FUSE driver in FreeBASIC (libfuse 2.6+) that mounts TI-99/4A and Geneve 9640 floppy (.dsk) and hard drive (.hd, .img) images as read-only Linux directories.
 
 Browse disk images with `ls`, read programs and text records directly with `cat`, and extract files with `cp` without external conversion tools.
 
@@ -56,6 +56,7 @@ Pass the path to your V9T9 `.dsk` sector image and the mount directory:
 
 ```bash
 ./ti99fuse path/to/image.dsk /tmp/ti99
+./ti99fuse path/to/harddisk.hd /tmp/ti99
 ```
 
 *(Note: By default, `ti99fuse` runs in foreground debug mode (`-f`) and prints the disk catalog to your terminal. Open a second terminal to interact with the mounted files.)*
@@ -86,7 +87,8 @@ fusermount -u /tmp/ti99
 ## Limitations
 
 - **Read-Only:** Write operations (`create`, `write`, `unlink`, `truncate`) are not currently implemented.
-- **V9T9 Sector Dumps Only:** Supports standard 256-byte sector-dump `.dsk` images; PC99 track dumps and HFE images are not yet supported.
+- **Image Formats:** Supports V9T9 sector dumps, PC99 FM/MFM track dumps, and raw .hd/.img hard drive images; HFE flux images are not supported.
+
 - **Architecture:** Struct layouts (`stat_t` = 144 bytes) target 64-bit `x86_64` Linux.
 
 ---
