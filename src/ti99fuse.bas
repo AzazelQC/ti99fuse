@@ -725,11 +725,26 @@ Sub DecodeDisFixFile(ByVal idx As Long)
                 Dim pos_in_sec As Long = r * rlen
                 If pos_in_sec + rlen > 256 Then Exit For
 
-                Dim line_str As String = Space(rlen)
-                For c As Long = 0 To rlen - 1
-                    line_str[c] = sec_data(pos_in_sec + c)
-                Next
-                out_txt &= RTrim(line_str) & Chr(10)
+                If rlen = 128 Then
+                    ' DIS/FIX 128 stores raw byte-stream files (e.g. PC/BBS ANSI with embedded CRLF & Ctrl+Z EOF)
+                    Dim chunk As String = ""
+                    For c As Long = 0 To 127
+                        Dim b As UByte = sec_data(pos_in_sec + c)
+                        If b = 26 OrElse b = 0 Then
+                            out_txt &= chunk
+                            .decoded_text = out_txt
+                            Exit Sub
+                        End If
+                        chunk &= Chr(b)
+                    Next
+                    out_txt &= chunk
+                Else
+                    Dim line_str As String = Space(rlen)
+                    For c As Long = 0 To rlen - 1
+                        line_str[c] = sec_data(pos_in_sec + c)
+                    Next
+                    out_txt &= RTrim(line_str) & Chr(10)
+                End If
                 rec_count += 1
             Next
         Next
