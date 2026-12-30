@@ -673,7 +673,8 @@ Function TryDecodeXBProgram(ByVal idx As Long, ByVal is_iv254 As Boolean) As Boo
             Dim line_num As UShort = (CUShort(raw(entry_off)) Shl 8) Or raw(entry_off + 1)
             Dim line_ptr As UShort = (CUShort(raw(entry_off + 2)) Shl 8) Or raw(entry_off + 3)
 
-            Dim rel_off As Long = CLng(line_ptr) - min_tok_addr
+            Dim base_addr As Long = IIf(is_iv254, min_tok_addr, CLng(end_lnt) + 1)
+            Dim rel_off As Long = CLng(line_ptr) - base_addr
             Dim tok_pos As Long = tok_base + rel_off
             If tok_pos <= tok_base Or tok_pos >= raw_len Then Return False
 

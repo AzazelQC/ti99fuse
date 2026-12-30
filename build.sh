@@ -2,7 +2,7 @@
 set -e
 
 PKG_NAME="ti99fuse"
-VERSION="1.1.1"
+VERSION="2.04.1"
 ARCH="amd64"
 BUILD_DIR="pkg_build"
 DEB_FILE="${PKG_NAME}_${VERSION}_${ARCH}.deb"
