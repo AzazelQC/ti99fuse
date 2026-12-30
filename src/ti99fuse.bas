@@ -391,7 +391,9 @@ Sub InitXBTokens()
     xb_tokens(&HDB) = "STR$"    : xb_tokens(&HDC) = "ASC"     : xb_tokens(&HDD) = "PI"
     xb_tokens(&HDE) = "REC"     : xb_tokens(&HDF) = "MAX"     : xb_tokens(&HE0) = "MIN"
     xb_tokens(&HE1) = "RPT$"    : xb_tokens(&HE2) = "WHILE"   : xb_tokens(&HE3) = "WEND"
+    xb_tokens(&HAB) = "MERGE"
     xb_tokens(&HE4) = "REPEAT"  : xb_tokens(&HE5) = "UNTIL"
+    xb_tokens(&HE6) = "VALIDATE": xb_tokens(&HE7) = "OTHERWISE"
     xb_tokens(&HE8) = "NUMERIC" : xb_tokens(&HE9) = "DIGIT"   : xb_tokens(&HEA) = "UALPHA"
     xb_tokens(&HEB) = "SIZE"    : xb_tokens(&HEC) = "ALL"     : xb_tokens(&HED) = "USING"
     xb_tokens(&HEE) = "BEEP"    : xb_tokens(&HEF) = "ERASE"   : xb_tokens(&HF0) = "AT"
@@ -399,6 +401,7 @@ Sub InitXBTokens()
     xb_tokens(&HF4) = "FIXED"   : xb_tokens(&HF5) = "PERMANENT": xb_tokens(&HF6) = "RELATIVE"
     xb_tokens(&HF7) = "SEQUENTIAL": xb_tokens(&HF8) = "INTERNAL": xb_tokens(&HF9) = "OUTPUT"
     xb_tokens(&HFA) = "UPDATE"  : xb_tokens(&HFB) = "APPEND"  : xb_tokens(&HFC) = "EOF"
+    xb_tokens(&HFD) = "#"
 
     ' Two-Byte Escape Tokens (&HFD / &HFE + opcode) for TI XB & Geneve ABASIC
     abasic_tokens(&HB5) = "SIZE ("
@@ -469,8 +472,8 @@ Function DetokenizeLine(raw() As UByte, ByVal start_pos As Long, ByVal end_pos A
             Continue While
         End If
 
-        ' Two-byte escape prefix (&HFD or &HFE) used by TI Extended BASIC & Geneve ABASIC
-        If b = &HFD Or b = &HFE Then
+        ' Two-byte escape prefix (&HFE) used by Myarc XBII & Geneve ABASIC
+        If b = &HFE Then
             p += 1
             If p >= end_pos Then Exit While
             Dim ext_op As UByte = raw(p)
@@ -478,7 +481,7 @@ Function DetokenizeLine(raw() As UByte, ByVal start_pos As Long, ByVal end_pos A
             If ext_op < &H80 Then
                 res &= Chr(ext_op)
             ElseIf Len(abasic_tokens(ext_op)) > 0 Then
-                res &= " " & abasic_tokens(ext_op) & " "
+                res &= " " & abasic_tokens(ext_op)
             ElseIf Len(xb_tokens(ext_op)) > 0 Then
                 res &= " " & xb_tokens(ext_op) & " "
             Else
@@ -491,14 +494,24 @@ Function DetokenizeLine(raw() As UByte, ByVal start_pos As Long, ByVal end_pos A
         If b >= &H81 Then
             Dim tok_str As String = xb_tokens(b)
             If Len(tok_str) > 0 Then
+                Dim next_b As UByte = IIf(p + 1 < end_pos, raw(p + 1), 0)
                 Select Case tok_str
                     Case "::", ",", ";", ":", ")", "(", "&", "#", "=", "<", ">", "+", "-", "*", "/", "^", "!"
                         res &= tok_str
+                    Case "ABS", "ATN", "COS", "EXP", "INT", "LOG", "SGN", "SIN", "SQR", "TAN", _
+                         "LEN", "CHR$", "RND", "SEG$", "POS", "VAL", "STR$", "ASC", "REC", _
+                         "MAX", "MIN", "RPT$", "EOF", "AT", "SIZE", "VALIDATE"
+                        If Len(res) > 0 And Right(res, 1) <> " " And Right(res, 1) <> ":" And Right(res, 1) <> "(" Then
+                            res &= " "
+                        End If
+                        res &= tok_str
+                        If next_b <> &HB7 Then res &= " "
                     Case Else
                         If Len(res) > 0 And Right(res, 1) <> " " And Right(res, 1) <> ":" And Right(res, 1) <> "(" Then
                             res &= " "
                         End If
-                        res &= tok_str & " "
+                        res &= tok_str
+                        If next_b <> &HB7 And next_b <> 0 Then res &= " "
                 End Select
                 If b = &H9A Or b = &H83 Then in_rem = True
             Else
@@ -627,8 +640,12 @@ Function TryDecodeXBProgram(ByVal idx As Long, ByVal is_iv254 As Boolean) As Boo
             Next
 
             If raw_len < 12 Then Return False
+            Dim hdr_chk As UShort = (CUShort(raw(0)) Shl 8) Or raw(1)
             end_lnt = (CUShort(raw(2)) Shl 8) Or raw(3)
             start_lnt = (CUShort(raw(4)) Shl 8) Or raw(5)
+            Dim calc_chk As UShort = end_lnt Xor start_lnt
+            Dim prot_chk As UShort = CUShort((Not CULng(calc_chk)) + 1) And &HFFFF
+            If hdr_chk <> calc_chk And hdr_chk <> prot_chk Then Return False
             If end_lnt < start_lnt Then Swap start_lnt, end_lnt
             Dim lnt_bytes As Long = CLng(end_lnt - start_lnt) + 1
             If lnt_bytes < 4 Or (lnt_bytes Mod 4) <> 0 Or (8 + lnt_bytes) >= raw_len Then Return False
@@ -639,15 +656,26 @@ Function TryDecodeXBProgram(ByVal idx As Long, ByVal is_iv254 As Boolean) As Boo
         Dim num_lines As Long = (CLng(end_lnt - start_lnt) + 1) \ 4
         Dim out_txt As String = ""
 
+        ' Find lowest token start address (line_ptr - 1 for length byte) in the LNT.
+        ' For INT/VAR 254 programs saved from 32K RAM, the LNT is in CPU RAM (>FFE7)
+        ' while token lines are in VDP RAM (>37D7), so end_lnt+1 cannot be used as base.
+        Dim min_tok_addr As Long = &H10000
+        For i As Long = 0 To num_lines - 1
+            Dim entry_off As Long = lnt_offset + (i * 4)
+            Dim line_num As UShort = (CUShort(raw(entry_off)) Shl 8) Or raw(entry_off + 1)
+            Dim line_ptr As UShort = (CUShort(raw(entry_off + 2)) Shl 8) Or raw(entry_off + 3)
+            If line_num = 0 Or line_ptr = 0 Then Return False
+            If CLng(line_ptr) - 1 < min_tok_addr Then min_tok_addr = CLng(line_ptr) - 1
+        Next
+
         For i As Long = num_lines - 1 To 0 Step -1
             Dim entry_off As Long = lnt_offset + (i * 4)
             Dim line_num As UShort = (CUShort(raw(entry_off)) Shl 8) Or raw(entry_off + 1)
             Dim line_ptr As UShort = (CUShort(raw(entry_off + 2)) Shl 8) Or raw(entry_off + 3)
-            If line_num = 0 Then Return False
 
-            Dim rel_off As Long = CLng(line_ptr) - CLng(end_lnt + 1)
+            Dim rel_off As Long = CLng(line_ptr) - min_tok_addr
             Dim tok_pos As Long = tok_base + rel_off
-            If tok_pos < tok_base Or tok_pos >= raw_len Then Return False
+            If tok_pos <= tok_base Or tok_pos >= raw_len Then Return False
 
             Dim line_len As UByte = raw(tok_pos - 1)
             If tok_pos + line_len > raw_len Then line_len = raw_len - tok_pos
